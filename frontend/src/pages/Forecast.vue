@@ -10,7 +10,8 @@
             <!-- Sample-data mode banner — every number below is made up -->
             <q-banner v-if="sampleActive" rounded dense class="bg-orange-1 text-grey-9 q-mb-md">
               <template v-slot:avatar><q-icon name="science" color="orange-8" /></template>
-              You're exploring with <b>sample data</b> &mdash; every number on this page is made up. Clear it before adding your real money.
+              <template v-if="sampleMixed">Your <b>real transactions</b> have arrived &mdash; these numbers still mix in sample data. Clear it so every number is true.</template>
+              <template v-else>You're exploring with <b>sample data</b> &mdash; every number on this page is made up. Clear it before adding your real money.</template>
               <template v-slot:action>
                 <q-btn flat no-caps color="orange-9" label="Clear sample data" :loading="sampleClearing" @click="clearSample" />
               </template>
@@ -312,6 +313,7 @@
 import { defineComponent, ref, onMounted, watch, nextTick, computed } from 'vue'
 import { useQuasar } from 'quasar'
 import firebaseApi from '../services/firebase-api'
+import { maybePromptSampleCleanup } from '../services/sample-cleanup'
 import {
   Chart,
   CategoryScale,
@@ -900,14 +902,24 @@ export default defineComponent({
     // Sample-data mode — seed from the on-ramp, banner + one-tap clear while
     // active; seeding/clearing re-runs the essentials test + redraws the road
     const sampleActive = ref(false)
+    const sampleMixed = ref(false)
     const sampleSeeding = ref(false)
     const sampleClearing = ref(false)
     const loadSampleActive = async () => {
       try {
         sampleActive.value = await firebaseApi.hasSampleData()
+        // Mixed state = real transactions arrived with sample data still
+        // loaded: escalate the banner + offer the cleanup once per session
+        sampleMixed.value = sampleActive.value && await firebaseApi.hasRealTransactions()
+        if (sampleMixed.value && await maybePromptSampleCleanup($q, { justArrived: true })) {
+          sampleActive.value = false
+          sampleMixed.value = false
+          await reloadAfterSampleFlip()
+        }
       } catch (err) {
         console.error('Error checking sample data:', err)
         sampleActive.value = false
+        sampleMixed.value = false
       }
     }
     const reloadAfterSampleFlip = async () => {
@@ -938,6 +950,7 @@ export default defineComponent({
       try {
         await firebaseApi.clearSampleData()
         sampleActive.value = false
+        sampleMixed.value = false
         await reloadAfterSampleFlip()
         $q.notify({ type: 'positive', message: 'Sample data cleared — ready for your real money' })
       } catch (err) {
@@ -1005,6 +1018,7 @@ export default defineComponent({
       spendLimitCards,
       setupNeeded,
       sampleActive,
+      sampleMixed,
       sampleSeeding,
       sampleClearing,
       seedSample,

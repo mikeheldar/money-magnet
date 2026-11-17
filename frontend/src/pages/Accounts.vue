@@ -438,6 +438,7 @@
 import { defineComponent, ref, onMounted, computed } from 'vue'
 import { useQuasar } from 'quasar'
 import firebaseApi from '../services/firebase-api'
+import { maybePromptSampleCleanup } from '../services/sample-cleanup'
 import plaidService from '../services/plaid-service'
 
 export default defineComponent({
@@ -1038,6 +1039,10 @@ export default defineComponent({
         const summary = parts.length > 0 ? parts.join(', ') : 'already up to date'
         $q.notify({ type: 'positive', message: `Transactions synced — ${summary}`, timeout: 4000 })
         if (added > 0 || removed > 0) await loadAccounts()
+        // Real bank rows just synced in — if sample mode is still on, offer to clear it
+        if (added > 0 && await maybePromptSampleCleanup($q, { justArrived: true })) {
+          await loadAccounts()
+        }
       } catch (err) {
         $q.notify({ type: 'negative', message: err.message || 'Failed to sync transactions' })
       } finally {

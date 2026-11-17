@@ -10,6 +10,7 @@ import {
   query,
   where,
   limit,
+  getCountFromServer,
   orderBy,
   Timestamp,
   serverTimestamp,
@@ -1446,6 +1447,28 @@ export default {
       limit(1)
     ))
     return !accSnap.empty
+  },
+
+  // True once at least one NON-sample transaction exists. Firestore '!=' can't
+  // see docs that lack the field entirely (real rows have no is_sample), so we
+  // compare cheap server-side counts: total vs flagged-sample.
+  async hasRealTransactions() {
+    const userId = auth.currentUser?.uid
+    if (!userId) throw new Error('Not authenticated')
+    const base = query(
+      collection(db, 'transactions'),
+      where('user_id', '==', userId)
+    )
+    const sampleOnly = query(
+      collection(db, 'transactions'),
+      where('user_id', '==', userId),
+      where('is_sample', '==', true)
+    )
+    const [totalSnap, sampleSnap] = await Promise.all([
+      getCountFromServer(base),
+      getCountFromServer(sampleOnly)
+    ])
+    return totalSnap.data().count > sampleSnap.data().count
   },
 
   async clearSampleData() {

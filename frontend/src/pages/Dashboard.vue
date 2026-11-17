@@ -40,7 +40,8 @@
         <!-- Sample-data mode banner — parity with Forecast.vue -->
         <q-banner v-if="sampleActive" rounded dense class="bg-orange-1 text-grey-9 q-mb-md">
           <template v-slot:avatar><q-icon name="science" color="orange-8" /></template>
-          You're exploring with <b>sample data</b> &mdash; every number on this page is made up. Clear it before adding your real money.
+          <template v-if="sampleMixed">Your <b>real transactions</b> have arrived &mdash; these numbers still mix in sample data. Clear it so every number is true.</template>
+          <template v-else>You're exploring with <b>sample data</b> &mdash; every number on this page is made up. Clear it before adding your real money.</template>
           <template v-slot:action>
             <q-btn flat no-caps color="orange-9" label="Clear sample data" :loading="sampleClearing" @click="clearSample" />
           </template>
@@ -282,6 +283,7 @@
 import { defineComponent, ref, computed, onMounted, watch, nextTick } from 'vue'
 import { useQuasar } from 'quasar'
 import firebaseApi from '../services/firebase-api'
+import { maybePromptSampleCleanup } from '../services/sample-cleanup'
 import {
   Chart,
   CategoryScale,
@@ -784,25 +786,38 @@ export default defineComponent({
     // Sample-data mode — banner + one-tap clear (seeding lives on the Forecast
     // on-ramp); clearing re-runs every loader this page draws from
     const sampleActive = ref(false)
+    const sampleMixed = ref(false)
     const sampleClearing = ref(false)
+    const reloadAfterSampleClear = async () => {
+      sampleActive.value = false
+      sampleMixed.value = false
+      await loadSummary()
+      await loadBalanceData()
+      loadGoalPace()
+      loadSetupStatus()
+      loadRecurringSuggest()
+    }
     const loadSampleActive = async () => {
       try {
         sampleActive.value = await firebaseApi.hasSampleData()
+        // Mixed state = real transactions arrived (e.g. the scheduled Plaid
+        // sync wrote while the user was away) with sample data still loaded:
+        // escalate the banner copy + offer the cleanup once per session
+        sampleMixed.value = sampleActive.value && await firebaseApi.hasRealTransactions()
+        if (sampleMixed.value && await maybePromptSampleCleanup($q, { justArrived: true })) {
+          await reloadAfterSampleClear()
+        }
       } catch (err) {
         console.error('Error checking sample data:', err)
         sampleActive.value = false
+        sampleMixed.value = false
       }
     }
     const clearSample = async () => {
       sampleClearing.value = true
       try {
         await firebaseApi.clearSampleData()
-        sampleActive.value = false
-        await loadSummary()
-        await loadBalanceData()
-        loadGoalPace()
-        loadSetupStatus()
-        loadRecurringSuggest()
+        await reloadAfterSampleClear()
         $q.notify({ type: 'positive', message: 'Sample data cleared — ready for your real money' })
       } catch (err) {
         $q.notify({ type: 'negative', message: err.message || 'Could not clear sample data' })
@@ -838,6 +853,7 @@ export default defineComponent({
       period,
       summary,
       sampleActive,
+      sampleMixed,
       sampleClearing,
       clearSample,
       balanceGroupBy,

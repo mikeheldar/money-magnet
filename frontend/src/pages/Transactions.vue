@@ -580,6 +580,7 @@
 import { defineComponent, ref, onMounted, watch, computed } from 'vue'
 import { useQuasar } from 'quasar'
 import firebaseApi from '../services/firebase-api'
+import { maybePromptSampleCleanup } from '../services/sample-cleanup'
 import { auth, db } from '../config/firebase'
 import { collection, addDoc, query, where, getDocs, updateDoc, doc, serverTimestamp } from 'firebase/firestore'
 import Papa from 'papaparse'
@@ -1333,7 +1334,16 @@ export default defineComponent({
         
         cancelAdd()
         periodCache.value.clear()
-        
+
+        // A real transaction just landed — if sample mode is still on, offer to clear it
+        maybePromptSampleCleanup($q, { justArrived: true }).then(async cleared => {
+          if (cleared) {
+            periodCache.value.clear()
+            await loadTransactions()
+            await loadAccounts()
+          }
+        })
+
         console.log('🔵 [Transactions Page] Reloading transactions in 3 seconds to see if category was added...')
         setTimeout(async () => {
           await loadTransactions()
@@ -1843,6 +1853,13 @@ export default defineComponent({
           loadCategories(),
           firebaseApi.getAccounts().then(accs => accounts.value = accs)
         ])
+
+        // Real rows just landed — if sample mode is still on, offer to clear it
+        if (await maybePromptSampleCleanup($q, { justArrived: true })) {
+          periodCache.value.clear()
+          await loadTransactions()
+          await loadAccounts()
+        }
       } catch (err) {
         console.error('❌ [CSV Import] Import failed:', err)
         $q.notify({ type: 'negative', message: 'Import failed: ' + err.message })
