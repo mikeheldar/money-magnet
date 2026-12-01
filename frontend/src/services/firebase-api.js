@@ -16,7 +16,8 @@ import {
   serverTimestamp,
   setDoc,
   arrayUnion,
-  writeBatch
+  writeBatch,
+  deleteField
 } from 'firebase/firestore'
 import {
   signInWithEmailAndPassword,
@@ -1489,6 +1490,21 @@ export default {
       }
       removed += refs.length
     }
+    // Belief journal: days journaled while sample data was present are flagged
+    // is_sample — delete exactly those day entries from the per-user doc, so
+    // the belief recap only ever counts days grounded in true numbers
+    const bjRef = doc(db, 'belief_journal', userId)
+    const bjSnap = await getDoc(bjRef)
+    if (bjSnap.exists()) {
+      const entries = bjSnap.data().entries || {}
+      const sampleDays = Object.keys(entries).filter(day => entries[day] && entries[day].is_sample)
+      if (sampleDays.length) {
+        const updates = { updated_at: serverTimestamp() }
+        sampleDays.forEach(day => { updates[`entries.${day}`] = deleteField() })
+        await updateDoc(bjRef, updates)
+        removed += sampleDays.length
+      }
+    }
     return { removed }
   },
 
@@ -1852,7 +1868,8 @@ export default {
             personal: !!entry.personal,
             goal_id: entry.goalId || null,
             goal_title: entry.goalTitle || null,
-            fact: entry.fact || null
+            fact: entry.fact || null,
+            ...(entry.sample ? { is_sample: true } : {})
           }
         },
         updated_at: serverTimestamp()

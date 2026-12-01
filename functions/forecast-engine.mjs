@@ -244,6 +244,7 @@ export async function computeForecastSeries(deps, options = {}) {
         id: g.id,
         title: g.title,
         mantra: g.mantra || null,
+        is_sample: !!g.is_sample,
         target_amount: target,
         target_date: g.target_date || null,
         linked_account_id: g.linked_account_id || null,

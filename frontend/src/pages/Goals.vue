@@ -1012,7 +1012,8 @@ export default defineComponent({
           personal: !!personalMantra.value,
           goalId: personalMantra.value ? personalMantra.value.goalId : null,
           goalTitle: personalMantra.value ? personalMantra.value.goalTitle : null,
-          fact: groundedLine.value
+          fact: groundedLine.value,
+          sample: gs.some(g => g.is_sample)
         }).then(loadBeliefJournal).catch(err => console.error('Error saving belief entry:', err))
       } catch (err) {
         // The grounded line is a bonus — never block or toast the vision board

@@ -474,7 +474,8 @@ export default defineComponent({
           personal: true,
           goalId: mantraBanner.value.goalId,
           goalTitle: mantraBanner.value.goalTitle,
-          fact: groundedLine.value
+          fact: groundedLine.value,
+          sample: gs.some(g => g.is_sample)
         }).then(loadBeliefJournal).catch(err => console.error('Error saving belief entry:', err))
       }
     }
