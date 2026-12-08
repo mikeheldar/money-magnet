@@ -2,6 +2,15 @@
   <q-page padding>
     <div class="row q-col-gutter-md">
       <div class="col-12">
+        <!-- Sample-data mode banner — parity with Dashboard.vue / Forecast.vue -->
+        <q-banner v-if="sampleActive" rounded dense class="bg-orange-1 text-grey-9 q-mb-md">
+          <template v-slot:avatar><q-icon name="science" color="orange-8" /></template>
+          <template v-if="sampleMixed">Your <b>real transactions</b> have arrived &mdash; these numbers still mix in sample data. Clear it so every number is true.</template>
+          <template v-else>You're exploring with <b>sample data</b> &mdash; every number on this page is made up. Clear it before adding your real money.</template>
+          <template v-slot:action>
+            <q-btn flat no-caps color="orange-9" label="Clear sample data" :loading="sampleClearing" @click="clearSample" />
+          </template>
+        </q-banner>
         <!-- Daily quote / mantra banner -->
         <q-card class="q-mb-md" style="border-left: 4px solid #3BA99F;">
           <q-card-section class="bg-grey-1">
@@ -415,6 +424,7 @@ import { useQuasar } from 'quasar'
 import { useRoute, useRouter } from 'vue-router'
 import firebaseApi from '../services/firebase-api'
 import { getQuoteOfTheDay } from '../utils/goals-quotes'
+import { maybePromptSampleCleanup } from '../services/sample-cleanup'
 
 export default defineComponent({
   name: 'GoalsPage',
@@ -1021,11 +1031,54 @@ export default defineComponent({
       }
     }
 
+    // Sample-data mode — banner + one-tap clear (seeding lives on the Forecast
+    // on-ramp); clearing re-runs every loader this page draws from
+    const sampleActive = ref(false)
+    const sampleMixed = ref(false)
+    const sampleClearing = ref(false)
+    const reloadAfterSampleClear = async () => {
+      sampleActive.value = false
+      sampleMixed.value = false
+      await loadGoals()
+      loadSpending()
+      loadGroundedLine()
+      loadBeliefJournal()
+    }
+    const loadSampleActive = async () => {
+      try {
+        sampleActive.value = await firebaseApi.hasSampleData()
+        // Mixed state = real transactions arrived (e.g. the scheduled Plaid
+        // sync wrote while the user was away) with sample data still loaded:
+        // escalate the banner copy + offer the cleanup once per session
+        sampleMixed.value = sampleActive.value && await firebaseApi.hasRealTransactions()
+        if (sampleMixed.value && await maybePromptSampleCleanup($q, { justArrived: true })) {
+          await reloadAfterSampleClear()
+        }
+      } catch (err) {
+        console.error('Error checking sample data:', err)
+        sampleActive.value = false
+        sampleMixed.value = false
+      }
+    }
+    const clearSample = async () => {
+      sampleClearing.value = true
+      try {
+        await firebaseApi.clearSampleData()
+        await reloadAfterSampleClear()
+        $q.notify({ type: 'positive', message: 'Sample data cleared — ready for your real money' })
+      } catch (err) {
+        $q.notify({ type: 'negative', message: err.message || 'Could not clear sample data' })
+      } finally {
+        sampleClearing.value = false
+      }
+    }
+
     onMounted(async () => {
       await Promise.all([loadGoals(), loadCategories(), loadAccounts()])
       loadSpending()
       loadGroundedLine()
       loadBeliefJournal()
+      loadSampleActive()
       // Deep-link from the Get-set-up checklist; same essential-missing test as
       // getSetupStatus so the guided dialog never nags past its purpose
       const hasSaveUpGoal = goals.value.some(g => (g.goal_type || 'save') !== 'spend_limit' && Number(g.target_amount) > 0)
@@ -1034,6 +1087,10 @@ export default defineComponent({
 
     return {
       quoteOfTheDay,
+      sampleActive,
+      sampleMixed,
+      sampleClearing,
+      clearSample,
       personalMantra,
       groundedLine,
       beliefJournal,
