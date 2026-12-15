@@ -8,12 +8,21 @@
 // commitment/spend-limit math here; the callers stay fetch-and-bind shims.
 //
 // `options.today` (ISO string) overrides the clock — for tests and scheduled
-// server runs. Omitted = new Date(), unchanged browser behavior.
+// server runs. Omitted = new Date(); the calendar day is then the user's LOCAL
+// date (toISOString would roll a US evening over to tomorrow).
+//
+// Calendar math: every date string is YYYY-MM-DD and every Date the engine
+// steps through is UTC midnight, moved ONLY with UTC getters/setters. Mixing
+// local setDate() with UTC toISOString() duplicated/skipped days across DST in
+// US time zones (2026-12-15 fix) — keep it all-UTC.
 export async function computeForecastSeries(deps, options = {}) {
 
   const { startDate, endDate, grain = 'weekly' } = options
   const today = options.today ? new Date(options.today) : new Date()
-  const todayStr = today.toISOString().split('T')[0]
+  const localDateStr = (d) =>
+    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  const todayStr = options.today ? today.toISOString().split('T')[0] : localDateStr(today)
+  const todayDay = new Date(todayStr + 'T00:00:00Z')
 
   const accounts = await deps.getAccounts()
   const activeAccounts = accounts.filter(a => !a.is_closed)
@@ -24,18 +33,18 @@ export async function computeForecastSeries(deps, options = {}) {
   }
   function addDays(d, n) {
     const out = new Date(d)
-    out.setDate(out.getDate() + n)
+    out.setUTCDate(out.getUTCDate() + n)
     return out
   }
+  // Always step from the ORIGINAL anchor (anchor + n months), never chain:
+  // chaining clamps a 31st bill to the 28th after February and it stays there
   function addMonthsClamped(d, n) {
-    const day = d.getDate()
-    const out = new Date(d)
-    out.setDate(1)
-    out.setMonth(out.getMonth() + n)
-    const lastDay = new Date(out.getFullYear(), out.getMonth() + 1, 0).getDate()
-    out.setDate(Math.min(day, lastDay))
-    return out
+    const y = d.getUTCFullYear()
+    const m = d.getUTCMonth() + n
+    const lastDay = new Date(Date.UTC(y, m + 1, 0)).getUTCDate()
+    return new Date(Date.UTC(y, m, Math.min(d.getUTCDate(), lastDay)))
   }
+  const utcDay = (s) => new Date(s + 'T00:00:00Z')
 
   // Deterministic engine: real balances in the past (reconstructed from actual
   // transactions), and for the future each recurring bill/income lands on its own
@@ -45,9 +54,9 @@ export async function computeForecastSeries(deps, options = {}) {
 
   const windowStart = new Date(startDate)
   const windowEnd = new Date(endDate)
-  const horizonCandidate = addDays(today, CROSSING_HORIZON_DAYS)
+  const horizonCandidate = addDays(todayDay, CROSSING_HORIZON_DAYS)
   const horizonEnd = horizonCandidate > windowEnd ? horizonCandidate : windowEnd
-  const baselineStart = addDays(today, -BASELINE_DAYS)
+  const baselineStart = addDays(todayDay, -BASELINE_DAYS)
   const historyStart = baselineStart < windowStart ? baselineStart : windowStart
 
   const history = (await deps.getTransactionsByDateRange(toStr(historyStart), todayStr))
@@ -110,16 +119,15 @@ export async function computeForecastSeries(deps, options = {}) {
   Object.values(recurringAnchors).forEach(t => {
     const arr = deltasByAccount[t.account_id]
     if (!arr) return
-    const step = t.recurring_frequency === 'weekly'
-      ? d => addDays(d, 7)
+    const anchor = utcDay(t.date)
+    const nth = t.recurring_frequency === 'weekly'
+      ? k => addDays(anchor, 7 * k)
       : t.recurring_frequency === 'yearly'
-        ? d => addMonthsClamped(d, 12)
-        : d => addMonthsClamped(d, 1)
-    let d = new Date(t.date)
-    for (let guard = 0; guard < 800 && d <= horizonEnd; guard++) {
+        ? k => addMonthsClamped(anchor, 12 * k)
+        : k => addMonthsClamped(anchor, k)
+    for (let k = 0, d = anchor; k < 800 && d <= horizonEnd; k++, d = nth(k)) {
       const i = dayIndex[toStr(d)]
       if (i !== undefined && i > todayIdx) arr[i] += txnDelta(t)
-      d = step(d)
     }
   })
 
@@ -143,19 +151,18 @@ export async function computeForecastSeries(deps, options = {}) {
   const buckets = []
   if (grain === 'daily') {
     for (let d = new Date(windowStart); d <= windowEnd; d = addDays(d, 1)) {
-      buckets.push({ dateStr: toStr(d), label: d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) })
+      buckets.push({ dateStr: toStr(d), label: d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }) })
     }
   } else if (grain === 'weekly') {
     const weekStart = new Date(windowStart)
-    weekStart.setDate(weekStart.getDate() - weekStart.getDay())
+    weekStart.setUTCDate(weekStart.getUTCDate() - weekStart.getUTCDay())
     for (let d = new Date(weekStart); d <= windowEnd; d = addDays(d, 7)) {
-      buckets.push({ dateStr: toStr(d), label: d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) })
+      buckets.push({ dateStr: toStr(d), label: d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }) })
     }
   } else {
-    let d = new Date(windowStart.getFullYear(), windowStart.getMonth(), 1)
-    while (d <= windowEnd) {
-      buckets.push({ dateStr: toStr(d), label: d.toLocaleDateString('en-US', { month: 'short', year: '2-digit' }) })
-      d = addMonthsClamped(d, 1)
+    const firstOfMonth = new Date(Date.UTC(windowStart.getUTCFullYear(), windowStart.getUTCMonth(), 1))
+    for (let k = 0, d = firstOfMonth; d <= windowEnd; k++, d = addMonthsClamped(firstOfMonth, k)) {
+      buckets.push({ dateStr: toStr(d), label: d.toLocaleDateString('en-US', { month: 'short', year: '2-digit', timeZone: 'UTC' }) })
     }
   }
 
@@ -307,11 +314,8 @@ export async function computeForecastSeries(deps, options = {}) {
     const todayStr = dayStrs[todayIdx]
     const monthStartStr = todayStr.slice(0, 8) + '01'
     const [cy, cm, cd] = todayStr.split('-').map(Number)
-    const daysInMonth = new Date(cy, cm, 0).getDate()
-    const parseDay = (s) => {
-      const [y, m, d] = s.split('-').map(Number)
-      return new Date(y, m - 1, d)
-    }
+    const daysInMonth = new Date(Date.UTC(cy, cm, 0)).getUTCDate()
+    const parseDay = utcDay
     const historyStartStr = toStr(historyStart)
     committedGoals.forEach(g => {
       const rootId = rootOf(g.commitment.category_id)
@@ -337,7 +341,7 @@ export async function computeForecastSeries(deps, options = {}) {
       const acceptedStr = String(g.commitment.accepted_date || todayStr).slice(0, 10)
       const weeks = []
       const firstMonday = parseDay(acceptedStr)
-      firstMonday.setDate(firstMonday.getDate() - ((firstMonday.getDay() + 6) % 7))
+      firstMonday.setUTCDate(firstMonday.getUTCDate() - ((firstMonday.getUTCDay() + 6) % 7))
       for (let ws = firstMonday; weeks.length < 26; ws = addDays(ws, 7)) {
         const wsStr = toStr(ws)
         const weStr = toStr(addDays(ws, 6))
@@ -394,8 +398,10 @@ export async function computeForecastSeries(deps, options = {}) {
       if (g.target_start_date && g.target_end_date) {
         return { start: g.target_start_date, end: g.target_end_date }
       }
-      const monthStart = new Date(today.getFullYear(), today.getMonth(), 1)
-      const monthEnd = new Date(today.getFullYear(), today.getMonth() + 1, 0)
+      const ty = todayDay.getUTCFullYear()
+      const tm = todayDay.getUTCMonth()
+      const monthStart = new Date(Date.UTC(ty, tm, 1))
+      const monthEnd = new Date(Date.UTC(ty, tm + 1, 0))
       return { start: monthStart.toISOString().split('T')[0], end: monthEnd.toISOString().split('T')[0] }
     }
     const slRanges = slGoals.map(slRange)
@@ -407,10 +413,7 @@ export async function computeForecastSeries(deps, options = {}) {
     } catch (e) {
       console.warn('forecast: spend-limit transactions unavailable:', e.message)
     }
-    const parseD = (s) => {
-      const [y, m, d] = s.split('-').map(Number)
-      return new Date(y, m - 1, d)
-    }
+    const parseD = utcDay
     spendLimits = slGoals.map((g, i) => {
       const { start, end } = slRanges[i]
       const ids = new Set([g.category_id])
