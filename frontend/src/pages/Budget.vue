@@ -646,6 +646,7 @@
 import { defineComponent, ref, onMounted, computed, watch } from 'vue'
 import { useQuasar } from 'quasar'
 import firebaseApi from '../services/firebase-api'
+import { localDateStr } from '../services/local-date'
 
 export default defineComponent({
   name: 'BudgetPage',
@@ -1216,7 +1217,7 @@ export default defineComponent({
           category_id: newBudget.value.category_id,
           amount: parseFloat(newBudget.value.amount),
           period: newBudget.value.period,
-          start_date: monthStart.toISOString().split('T')[0]
+          start_date: localDateStr(monthStart)
         })
         
         $q.notify({
@@ -1280,7 +1281,7 @@ export default defineComponent({
             category_id: editingBudget.value.category_id,
             amount: parseFloat(editingBudget.value.amount),
             period: editingBudget.value.period,
-            start_date: monthStart.toISOString().split('T')[0]
+            start_date: localDateStr(monthStart)
           })
         }
         

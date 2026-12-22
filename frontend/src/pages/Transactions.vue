@@ -580,6 +580,7 @@
 import { defineComponent, ref, onMounted, watch, computed } from 'vue'
 import { useQuasar } from 'quasar'
 import firebaseApi from '../services/firebase-api'
+import { localDateStr } from '../services/local-date'
 import { maybePromptSampleCleanup } from '../services/sample-cleanup'
 import { auth, db } from '../config/firebase'
 import { collection, addDoc, query, where, getDocs, updateDoc, doc, serverTimestamp } from 'firebase/firestore'
@@ -632,8 +633,8 @@ export default defineComponent({
       } else {
         return { startDate: null, endDate: null }
       }
-      const startDate = start.toISOString().split('T')[0]
-      const endDate = end.toISOString().split('T')[0]
+      const startDate = localDateStr(start)
+      const endDate = localDateStr(end)
       return { startDate, endDate }
     }
 
@@ -784,7 +785,7 @@ export default defineComponent({
     
     const newTransaction = ref({
       amount: '',
-      date: new Date().toISOString().split('T')[0],
+      date: localDateStr(),
       type: 'expense',
       description: '',
       merchant: '',
@@ -1239,8 +1240,8 @@ export default defineComponent({
       } else {
         return
       }
-      const prevStartStr = prevStart.toISOString().split('T')[0]
-      const prevEndStr = prevEnd.toISOString().split('T')[0]
+      const prevStartStr = localDateStr(prevStart)
+      const prevEndStr = localDateStr(prevEnd)
       loadingMore.value = true
       try {
         const list = await firebaseApi.getTransactionsByDateRangeWithDetails(prevStartStr, prevEndStr)
@@ -1281,7 +1282,7 @@ export default defineComponent({
       showAddRow.value = false
       newTransaction.value = {
         amount: '',
-        date: new Date().toISOString().split('T')[0],
+        date: localDateStr(),
         type: 'expense',
         description: '',
         merchant: '',

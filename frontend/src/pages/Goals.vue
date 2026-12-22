@@ -423,6 +423,7 @@ import { defineComponent, ref, computed, onMounted, watch } from 'vue'
 import { useQuasar } from 'quasar'
 import { useRoute, useRouter } from 'vue-router'
 import firebaseApi from '../services/firebase-api'
+import { localDateStr } from '../services/local-date'
 import { getQuoteOfTheDay } from '../utils/goals-quotes'
 import { maybePromptSampleCleanup } from '../services/sample-cleanup'
 
@@ -532,8 +533,8 @@ export default defineComponent({
       const monthStart = new Date(today.getFullYear(), today.getMonth(), 1)
       const monthEnd = new Date(today.getFullYear(), today.getMonth() + 1, 0)
       return {
-        start: monthStart.toISOString().split('T')[0],
-        end: monthEnd.toISOString().split('T')[0]
+        start: localDateStr(monthStart),
+        end: localDateStr(monthEnd)
       }
     }
 
@@ -738,8 +739,8 @@ export default defineComponent({
       guidedPaceRequested = true
       try {
         const today = new Date()
-        const startDate = new Date(today.getTime() - 7 * 864e5).toISOString().split('T')[0]
-        const endDate = new Date(today.getTime() + 7 * 864e5).toISOString().split('T')[0]
+        const startDate = localDateStr(new Date(today.getTime() - 7 * 864e5))
+        const endDate = localDateStr(new Date(today.getTime() + 7 * 864e5))
         const data = await firebaseApi.getForecastSeries({ startDate, endDate, grain: 'weekly' })
         guidedPace.value = data?.totalProjection?.daily?.length ? data.totalProjection : null
       } catch (e) {
@@ -979,8 +980,8 @@ export default defineComponent({
       try {
         // Minimal window — crossings/adherence compute over the full horizon anyway
         const today = new Date()
-        const startDate = new Date(today.getTime() - 7 * 864e5).toISOString().split('T')[0]
-        const endDate = new Date(today.getTime() + 7 * 864e5).toISOString().split('T')[0]
+        const startDate = localDateStr(new Date(today.getTime() - 7 * 864e5))
+        const endDate = localDateStr(new Date(today.getTime() + 7 * 864e5))
         const data = await firebaseApi.getForecastSeries({ startDate, endDate, grain: 'weekly' })
         const fmtDate = (d) => {
           const [y, m, day] = d.split('-').map(Number)

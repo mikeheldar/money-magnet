@@ -283,6 +283,7 @@
 import { defineComponent, ref, computed, onMounted, watch, nextTick } from 'vue'
 import { useQuasar } from 'quasar'
 import firebaseApi from '../services/firebase-api'
+import { localDateStr } from '../services/local-date'
 import { maybePromptSampleCleanup } from '../services/sample-cleanup'
 import {
   Chart,
@@ -404,7 +405,7 @@ export default defineComponent({
           extra_per_month: g.coach.requiredExtraPerMonth,
           category_id: flex?.categoryId || null,
           category_name: flex?.name || null,
-          accepted_date: new Date().toISOString().split('T')[0]
+          accepted_date: localDateStr()
         })
         $q.notify({ type: 'positive', message: 'Committed — the dashboard will hold you to it' })
         await loadGoalPace()
@@ -625,8 +626,8 @@ export default defineComponent({
         // Goal crossings are computed over the full 5-year horizon regardless of
         // window, so a minimal window keeps this call cheap
         const today = new Date()
-        const startDate = new Date(today.getTime() - 7 * 864e5).toISOString().split('T')[0]
-        const endDate = new Date(today.getTime() + 7 * 864e5).toISOString().split('T')[0]
+        const startDate = localDateStr(new Date(today.getTime() - 7 * 864e5))
+        const endDate = localDateStr(new Date(today.getTime() + 7 * 864e5))
         const data = await firebaseApi.getForecastSeries({ startDate, endDate, grain: 'weekly' })
         goalPace.value = (data?.goals || []).slice().sort((a, b) => paceRank(a) - paceRank(b))
         spendLimitPace.value = (data?.spendLimits || []).slice().sort((a, b) => limitRank(a) - limitRank(b))

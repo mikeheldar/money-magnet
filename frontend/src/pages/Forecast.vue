@@ -313,6 +313,7 @@
 import { defineComponent, ref, onMounted, watch, nextTick, computed } from 'vue'
 import { useQuasar } from 'quasar'
 import firebaseApi from '../services/firebase-api'
+import { localDateStr } from '../services/local-date'
 import { maybePromptSampleCleanup } from '../services/sample-cleanup'
 import {
   Chart,
@@ -495,7 +496,7 @@ export default defineComponent({
           extra_per_month: g.coach.requiredExtraPerMonth,
           category_id: flex?.categoryId || null,
           category_name: flex?.name || null,
-          accepted_date: new Date().toISOString().split('T')[0]
+          accepted_date: localDateStr()
         })
         $q.notify({ type: 'positive', message: 'Committed — the forecast will hold you to it' })
         await loadForecastSeries()
@@ -572,7 +573,7 @@ export default defineComponent({
           extra_per_month: whatIfExtra.value,
           category_id: flex?.categoryId || null,
           category_name: flex?.name || null,
-          accepted_date: new Date().toISOString().split('T')[0]
+          accepted_date: localDateStr()
         })
         $q.notify({ type: 'positive', message: 'Committed - the forecast will hold you to it' })
         await loadForecastSeries()
@@ -596,8 +597,8 @@ export default defineComponent({
       else if (totalDays <= 60) grain = 'weekly'
       else grain = 'monthly'
       return {
-        startDate: start.toISOString().split('T')[0],
-        endDate: end.toISOString().split('T')[0],
+        startDate: localDateStr(start),
+        endDate: localDateStr(end),
         grain
       }
     }

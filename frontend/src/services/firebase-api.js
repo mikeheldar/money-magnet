@@ -27,6 +27,7 @@ import {
 } from 'firebase/auth'
 import { db, auth } from '../config/firebase'
 import { computeForecastSeries } from './forecast-engine'
+import { localDateStr } from './local-date'
 
 // Helper to convert Firestore timestamp to date string
 const toDateString = (timestamp) => {
@@ -160,22 +161,22 @@ export default {
         weekStart.setDate(today.getDate() - today.getDay())
         const weekEnd = new Date(weekStart)
         weekEnd.setDate(weekStart.getDate() + 6)
-        const weekStartStr = weekStart.toISOString().split('T')[0]
-        const weekEndStr = weekEnd.toISOString().split('T')[0]
+        const weekStartStr = localDateStr(weekStart)
+        const weekEndStr = localDateStr(weekEnd)
         q = query(q, where('date', '>=', weekStartStr), where('date', '<=', weekEndStr))
       } else if (filters.period === 'monthly') {
         const today = new Date()
         const monthStart = new Date(today.getFullYear(), today.getMonth(), 1)
         const monthEnd = new Date(today.getFullYear(), today.getMonth() + 1, 0)
-        const monthStartStr = monthStart.toISOString().split('T')[0]
-        const monthEndStr = monthEnd.toISOString().split('T')[0]
+        const monthStartStr = localDateStr(monthStart)
+        const monthEndStr = localDateStr(monthEnd)
         q = query(q, where('date', '>=', monthStartStr), where('date', '<=', monthEndStr))
       } else if (filters.period === 'yearly') {
         const today = new Date()
         const yearStart = new Date(today.getFullYear(), 0, 1)
         const yearEnd = new Date(today.getFullYear(), 11, 31)
-        const yearStartStr = yearStart.toISOString().split('T')[0]
-        const yearEndStr = yearEnd.toISOString().split('T')[0]
+        const yearStartStr = localDateStr(yearStart)
+        const yearEndStr = localDateStr(yearEnd)
         q = query(q, where('date', '>=', yearStartStr), where('date', '<=', yearEndStr))
       }
       // 'all' period: no date filter applied, fetch all user transactions
@@ -430,7 +431,7 @@ export default {
       const transactionData = {
         ...transaction,
         user_id: userId,
-        date: transaction.date || new Date().toISOString().split('T')[0],
+        date: transaction.date || localDateStr(),
         created_at: serverTimestamp(),
         updated_at: serverTimestamp()
       }
@@ -1654,7 +1655,7 @@ export default {
       const today = new Date()
       const start = new Date(today)
       start.setDate(start.getDate() - HISTORY_DAYS)
-      const toStr = (d) => d.toISOString().split('T')[0]
+      const toStr = (d) => localDateStr(d)
 
       const [txns, accounts, dismissedSnap] = await Promise.all([
         this.getTransactionsByDateRange(toStr(start), toStr(today)),
